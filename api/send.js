@@ -2,6 +2,8 @@
 // Modos de envío:
 //   1) Texto libre     -> { to, body }
 //   2) Plantilla Meta  -> { to, contentSid, variables? }   (contentSid = templateId de Zavu)
+//      Con documento en el encabezado (para mandar un PDF fuera de las 24 horas):
+//      { to, contentSid, variables?, headerMediaUrl, headerFilename? }
 //   3) Archivo (media) -> { to, mediaUrl, body? }           (PDF/imagen; body = caption)
 // Opcional en cualquier envío: { replyToMessageId } -> responde citando (cita nativa).
 //
@@ -51,6 +53,10 @@ module.exports = async (req, res) => {
   const contentSid = (body.contentSid || '').trim(); // templateId de Zavu
   const variables = body.variables || null;          // { "1": "Laura" }
   const mediaUrl = (body.mediaUrl || '').trim();
+  // Encabezado de la plantilla: el archivo de ESTE envio, que reemplaza al de
+  // ejemplo con el que se aprobo la plantilla.
+  const headerMediaUrl = (body.headerMediaUrl || '').trim();
+  const headerFilename = (body.headerFilename || '').trim();
   const replyToId = (body.replyToMessageId || '').trim(); // ID Zavu del mensaje a citar
 
   if (!to || (!text && !contentSid && !mediaUrl)) {
@@ -62,6 +68,8 @@ module.exports = async (req, res) => {
     payload.messageType = 'template';
     payload.content = { templateId: contentSid };
     if (variables && typeof variables === 'object') payload.content.templateVariables = variables;
+    if (headerMediaUrl) payload.content.templateHeaderMediaUrl = headerMediaUrl;
+    if (headerFilename) payload.content.templateHeaderFilename = headerFilename;
   } else if (mediaUrl) {
     const isImg = /\.(jpe?g|png|webp|gif)(\?|$)/i.test(mediaUrl);
     payload.messageType = isImg ? 'image' : 'document';

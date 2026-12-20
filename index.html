@@ -825,7 +825,18 @@ function openNewMetaTemplate(){
     <textarea id="tBody" maxlength="1024" style="width:100%;min-height:92px;padding:11px 13px" placeholder="Hola {{1}}, te recordamos tu cita el {{2}}. ¡Te esperamos!" oninput="document.getElementById('tBodyCount').textContent=this.value.length+'/1024';mtPrev()"></textarea>
     <div class="muted-note" style="margin-top:4px">Usa variables como {{1}}, {{2}}… que se rellenan al enviar.</div>
     <label>Encabezado (opcional)</label>
-    <input id="tHeader" placeholder="Texto del encabezado" oninput="mtPrev()"/>
+    <select id="tHeadType" class="mt-sel" onchange="mtHeadTipo()">
+      <option value="">Sin encabezado</option>
+      <option value="text">Texto</option>
+      <option value="document">Documento (PDF)</option>
+    </select>
+    <div id="tHeadTextWrap" style="display:none;margin-top:6px">
+      <input id="tHeader" placeholder="Texto del encabezado" oninput="mtPrev()"/>
+    </div>
+    <div id="tHeadDocWrap" style="display:none;margin-top:6px">
+      <input type="file" id="tHeadFile" accept="application/pdf"/>
+      <div class="muted-note" style="margin-top:4px">Sube un PDF cualquiera de ejemplo: es el que Meta mira para aprobar la plantilla. Al enviarla, cada paciente recibe su propio archivo en ese lugar.</div>
+    </div>
     <label>Pie de página (opcional)</label>
     <input id="tFooter" maxlength="60" placeholder="Ej: Consultorio Dr. Weider" oninput="mtPrev()"/>
     <label>Botones (opcional, máx 3)</label>
@@ -838,9 +849,17 @@ function openNewMetaTemplate(){
    </div></div>`;
   mtPrev();
 }
+function mtHeadTipo(){
+  const t=(document.getElementById('tHeadType')||{}).value||'';
+  const tw=document.getElementById('tHeadTextWrap'), dw=document.getElementById('tHeadDocWrap');
+  if(tw)tw.style.display=(t==='text')?'block':'none';
+  if(dw)dw.style.display=(t==='document')?'block':'none';
+  mtPrev();
+}
 function mtPrev(){
   const p=document.getElementById('tPrev'); if(!p)return;
-  const h=(document.getElementById('tHeader').value||'').trim();
+  const tipo=(document.getElementById('tHeadType')||{}).value||'';
+  const h=(tipo==='document')?'📎 (el documento del paciente)':(tipo==='text'?((document.getElementById('tHeader')||{}).value||'').trim():'');
   const b=(document.getElementById('tBody').value||'').trim();
   const f=(document.getElementById('tFooter').value||'').trim();
   let html=''; if(h)html+='<b>'+esc(h)+'</b>\n'; html+=(esc(b)||'<i>(escribe el cuerpo…)</i>'); if(f)html+='\n<span style="color:#8a98b8;font-size:11px">'+esc(f)+'</span>';
@@ -867,14 +886,27 @@ async function createMetaTemplate(){
   const language=document.getElementById('tLang').value;
   const category=document.getElementById('tCat').value;
   const body=(document.getElementById('tBody').value||'').trim();
-  const headerText=(document.getElementById('tHeader').value||'').trim();
+  const tipoH=(document.getElementById('tHeadType')||{}).value||'';
+  const headerText=tipoH==='text'?((document.getElementById('tHeader')||{}).value||'').trim():'';
   const footer=(document.getElementById('tFooter').value||'').trim();
   const buttons=mtBtns.filter(x=>(x.text||'').trim());
   const err=document.getElementById('tErr');
   if(!name||!body){err.textContent='Completa al menos el nombre y el cuerpo del mensaje.';return;}
   const btn=document.getElementById('tCreate');btn.disabled=true;btn.textContent='Creando…';
   try{
-    const r=await fetch('/api/create-template',{method:'POST',headers:hdr(),body:JSON.stringify({name,language,category,body,headerText,footer,buttons})});
+    // Encabezado de documento: Meta pide un archivo de ejemplo para revisarla.
+    let headerType='', headerContent='';
+    if(tipoH==='document'){
+      const f=(document.getElementById('tHeadFile')||{}).files||[];
+      if(!f.length){err.textContent='Sube el PDF de ejemplo del encabezado.';btn.disabled=false;btn.textContent='Crear y enviar a Meta';return;}
+      btn.textContent='Subiendo el PDF…';
+      const b64=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]||'');fr.onerror=no;fr.readAsDataURL(f[0]);});
+      const up=await fetch('/api/upload',{method:'POST',headers:hdr(),body:JSON.stringify({filename:f[0].name,contentType:'application/pdf',dataBase64:b64})}).then(r=>r.json());
+      if(!up.ok||!up.url){err.textContent='No se pudo subir el PDF: '+(up.error||'error');btn.disabled=false;btn.textContent='Crear y enviar a Meta';return;}
+      headerType='document'; headerContent=up.url;
+      btn.textContent='Creando…';
+    }
+    const r=await fetch('/api/create-template',{method:'POST',headers:hdr(),body:JSON.stringify({name,language,category,body,headerText,headerType,headerContent,footer,buttons})});
     const d=await r.json();
     if(!d.ok){err.textContent='No se pudo crear: '+(d.error||'error');btn.disabled=false;btn.textContent='Crear y enviar a Meta';return;}
     closeModal();

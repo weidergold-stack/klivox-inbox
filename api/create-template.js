@@ -19,6 +19,12 @@ module.exports = async (req, res) => {
   const category = (b.category || 'UTILITY').toUpperCase();       // UTILITY | MARKETING | AUTHENTICATION
   const body = (b.body || '').trim();
   const headerText = (b.headerText || '').trim();
+  // Encabezado de archivo (document/image/video): headerContent es la direccion
+  // de un archivo de ejemplo, el que Meta mira para aprobar la plantilla. Al
+  // enviarla se reemplaza por el archivo real de cada paciente.
+  const headerType = (b.headerType || '').trim().toLowerCase();
+  const headerContent = (b.headerContent || '').trim();
+  const variables = Array.isArray(b.variables) ? b.variables : null;
   const footer = (b.footer || '').trim();
   const buttons = Array.isArray(b.buttons) ? b.buttons : [];
 
@@ -26,7 +32,10 @@ module.exports = async (req, res) => {
 
   // Cuerpo del payload (Zavu: whatsappCategory; algunos entornos usan category)
   const payload = { name, language, body, whatsappCategory: category };
-  if (headerText) { payload.headerType = 'text'; payload.headerContent = headerText; }
+  if (['document', 'image', 'video'].includes(headerType) && headerContent) {
+    payload.headerType = headerType; payload.headerContent = headerContent;
+  } else if (headerText) { payload.headerType = 'text'; payload.headerContent = headerText; }
+  if (variables && variables.length) payload.variables = variables;
   if (footer) payload.footer = footer.slice(0, 60);
   if (buttons.length) {
     payload.buttons = buttons.slice(0, 3).map(x => {
