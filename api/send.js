@@ -57,6 +57,9 @@ module.exports = async (req, res) => {
   // ejemplo con el que se aprobo la plantilla.
   const headerMediaUrl = (body.headerMediaUrl || '').trim();
   const headerFilename = (body.headerFilename || '').trim();
+  // Sufijo variable del boton de enlace de una plantilla: la parte que cambia
+  // en cada paciente, por ejemplo el token de su plan.
+  const buttonVariables = body.buttonVariables && typeof body.buttonVariables === 'object' ? body.buttonVariables : null;
   const replyToId = (body.replyToMessageId || '').trim(); // ID Zavu del mensaje a citar
 
   if (!to || (!text && !contentSid && !mediaUrl)) {
@@ -70,6 +73,7 @@ module.exports = async (req, res) => {
     if (variables && typeof variables === 'object') payload.content.templateVariables = variables;
     if (headerMediaUrl) payload.content.templateHeaderMediaUrl = headerMediaUrl;
     if (headerFilename) payload.content.templateHeaderFilename = headerFilename;
+    if (buttonVariables) payload.content.templateButtonVariables = buttonVariables;
   } else if (mediaUrl) {
     const isImg = /\.(jpe?g|png|webp|gif)(\?|$)/i.test(mediaUrl);
     payload.messageType = isImg ? 'image' : 'document';
