@@ -254,7 +254,12 @@ module.exports = async (req, res) => {
     // El nombre del evento llega en `event` (webhook de proyecto, API v2: ahi `type` es el canal)
     // o en `type` (webhook del remitente, API v1).
     const evName = ev ? (ev.event === 'message.inbound' || ev.type === 'message.inbound' ? 'message.inbound' : '') : '';
-    if (evName !== 'message.inbound') return done(); // ignora eventos de entrega, etc.
+    if (evName !== 'message.inbound') {
+      // Lo que el equipo escribe desde el celular y los envios rechazados se
+      // anotan para el resumen de la manana. No encienden ni apagan el bot.
+      try { await require('../lib/respuestas').avisoDeZavu(ev); } catch (_) {}
+      return done(); // los demas eventos de entrega se ignoran
+    }
 
     const data = ev.data || {};
     const from = (data.from || '').trim();     // numero del paciente

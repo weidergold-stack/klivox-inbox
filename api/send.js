@@ -173,5 +173,16 @@ module.exports = async (req, res) => {
     // (sin esto le haria seguimiento a un paciente que ya atiende una persona).
     if (await BS.liaKnows(to)) await BS.lia('humano', to, { texto: text || (contentSid ? '(plantilla enviada por el equipo)' : '(archivo enviado por el equipo)') }, 4000);
   } catch (_) {}
+  // Y la respuesta queda anotada, conozca Lia ese chat o no, para que el resumen
+  // de la manana no lo muestre como paciente sin contestar.
+  try {
+    const R = require('../lib/respuestas');
+    await R.anotarEnvio(to, {
+      clave: okId || payload.idempotencyKey,
+      via: R.viaDe(req),
+      tipo: contentSid ? 'plantilla' : (mediaUrl ? 'archivo' : 'texto'),
+      texto: text || (contentSid ? '(plantilla)' : '(archivo)')
+    }, okId);
+  } catch (_) {}
   res.status(200).json({ ok: true, id: okId });
 };
