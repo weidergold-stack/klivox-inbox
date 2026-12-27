@@ -267,6 +267,14 @@ module.exports = async (req, res) => {
     // El encendido/apagado del bot vive en la configuracion (ver mas abajo).
 
     const ev = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    // Esta bandeja atiende UN solo numero. Si el evento es de OTRO numero (otra
+    // clinica en la misma cuenta Zavu, via el webhook de proyecto), se ignora.
+    const _mine = (process.env.INBOX_NUMBER || '').replace(/\D/g, '');
+    if (_mine) {
+      const _to = String((ev && ev.data && ev.data.to) || (ev && ev.to) || '').replace(/\D/g, '');
+      const _fr = String((ev && ev.data && ev.data.from) || (ev && ev.from) || '').replace(/\D/g, '');
+      if (_to && _fr && _to !== _mine && _fr !== _mine) return done();
+    }
     // El nombre del evento llega en `event` (webhook de proyecto, API v2: ahi `type` es el canal)
     // o en `type` (webhook del remitente, API v1).
     const evName = ev ? (ev.event === 'message.inbound' || ev.type === 'message.inbound' ? 'message.inbound' : '') : '';
