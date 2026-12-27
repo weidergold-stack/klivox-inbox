@@ -301,17 +301,33 @@ module.exports = async (req, res) => {
     // ---- Bot por chat (Redis, aislado por bandeja) ----
     const id = BS.chatId(from);
     if (!id) return done();
+    const ct = data.content || {};
+    const mediaUrl = String(ct.mediaUrl || data.mediaUrl || '').trim();
+    const msgId = String(data.id || data.messageId || data.message_id || ev.id || '').trim()
+      || ('t:' + id + ':' + Math.floor(Date.now() / 30000) + ':' + body.length);
+    // La hora real del mensaje: v2 la manda en milisegundos (providerTimestamp / timestamp).
+    const tsNum = Number(data.providerTimestamp || ev.timestamp || 0);
+    const fechaMsg = data.createdAt || ev.createdAt || (tsNum > 0 ? new Date(tsNum < 1e12 ? tsNum * 1000 : tsNum).toISOString() : null);
+    // Todo lo que Lia no recibe se anota: sin esto, quien escribia en un chat con el
+    // bot apagado no aparecia en ninguna lista de pacientes esperando.
+    const sinLia = async () => {
+      try {
+        const tipo = String(data.messageType || (mediaUrl ? mediaType(mediaUrl) : 'text')).toLowerCase();
+        await require('../lib/respuestas').anotarEntrante(from, { clave: msgId, tipo, texto: body, fecha: fechaMsg });
+      } catch (_) {}
+      return done();
+    };
     const st = await BS.pipeline([['GET', BS.K_GLOBAL_PAUSE], ['GET', BS.K_SEEDED]]);
-    if (!st) return done();              // sin Redis no se responde
-    if (st[0] === '1') return done();    // pausa global heredada
-    if (!st[1]) return done();           // aun no se marcaron los chats existentes: todo apagado
+    if (!st) return sinLia();              // sin Redis no se responde
+    if (st[0] === '1') return sinLia();    // pausa global heredada
+    if (!st[1]) return sinLia();           // aun no se marcaron los chats existentes: todo apagado
     const kn = await BS.pipeline([['SADD', BS.K_KNOWN, id], ['SISMEMBER', BS.K_ON, id]]);
-    if (!kn) return done();
+    if (!kn) return sinLia();
     let botOn = Number(kn[1]) === 1;
     if (Number(kn[0]) === 1) {
       // Primera vez que vemos a este contacto: solo se enciende si de verdad no tiene historial.
       const hist = await hasHistory(id, zh);
-      if (hist === null) { await BS.pipeline([['SREM', BS.K_KNOWN, id]]); return done(); } // se reintenta en su proximo mensaje
+      if (hist === null) { await BS.pipeline([['SREM', BS.K_KNOWN, id]]); return sinLia(); } // se reintenta en su proximo mensaje
       if (!hist) { await BS.setOn(from, true); botOn = true; }
     }
     // ---- Configuracion del bot (panel de la bandeja) ----
@@ -319,13 +335,6 @@ module.exports = async (req, res) => {
 
     // ---- Responde LIA (puente configurado) ----
     if (BS.liaReady()) {
-      const ct = data.content || {};
-      const mediaUrl = String(ct.mediaUrl || data.mediaUrl || '').trim();
-      const msgId = String(data.id || data.messageId || data.message_id || ev.id || '').trim()
-        || ('t:' + id + ':' + Math.floor(Date.now() / 30000) + ':' + body.length);
-      // La hora real del mensaje: v2 la manda en milisegundos (providerTimestamp / timestamp).
-      const tsNum = Number(data.providerTimestamp || ev.timestamp || 0);
-      const fechaMsg = data.createdAt || ev.createdAt || (tsNum > 0 ? new Date(tsNum < 1e12 ? tsNum * 1000 : tsNum).toISOString() : null);
       const base = { texto: body, messageId: msgId, fecha: fechaMsg };
       if (/^https?:\/\//i.test(mediaUrl)) base.media = { url: mediaUrl, mimeType: ct.mimeType || data.mimeType || '' };
       const responde = repliedTo(data, id);
@@ -334,10 +343,13 @@ module.exports = async (req, res) => {
       // Bot apagado (en el chat o en general): Lia no responde, pero si ya conoce
       // el chat se le guarda lo que escribio el paciente para que no pierda el hilo.
       if (!botOn || !cfg.enabled) {
-        if (body && await BS.liaKnows(from)) await BS.lia('contexto', from, base, 5000);
-        return done();
+        if (body && await BS.liaKnows(from)) {
+          const r = await BS.lia('contexto', from, base, 5000);
+          if (r && (r.guardado || r.nota === 'duplicado')) return done();
+        }
+        return sinLia();
       }
-      if (!body && !base.media) return done();
+      if (!body && !base.media) return sinLia();
 
       const first = await BS.pipeline([['SADD', BS.K_LIA, id]]);
       const isFirst = !!(first && Number(first[0]) === 1);
@@ -347,7 +359,7 @@ module.exports = async (req, res) => {
       if (!r || r.ok === false) r = await BS.lia('entrante', from, extra, 20000); // un reintento
       if (!r || r.ok === false) {
         if (isFirst) await BS.pipeline([['SREM', BS.K_LIA, id]]); // la proxima vez se manda otra vez el historial
-        return done();
+        return sinLia();
       }
       // Lia paso el caso a una persona: el bot queda apagado en ese chat.
       if (r.porPersona) await BS.setOn(from, false);
