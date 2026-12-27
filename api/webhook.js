@@ -238,6 +238,22 @@ async function previousMessages(id, zh, curId, curText) {
   } catch (_) { return []; }
 }
 
+// El mensaje que el paciente selecciono para contestar encima, o null. Zavu lo
+// manda en content (replyTo*); si el mensaje es viejo y no lo tiene guardado,
+// llega solo la referencia y Lia sabe que selecciono algo, pero no que.
+// Un boton de una plantilla tambien trae referencia: ahi el texto ya lo dice todo.
+function repliedTo(data, id) {
+  const ct = (data && data.content) || {};
+  if (ct.interactiveReply || /^(button|interactive)/i.test(String((data && data.messageType) || ''))) return null;
+  const texto = String(ct.replyToText || '').split(BOT_MARK).join('').trim();
+  if (!texto && !ct.replyToMessageId && !ct.replyToProviderMessageId) return null;
+  return {
+    texto,
+    tipo: ct.replyToMessageType || '',
+    de: ct.replyToFrom && BS.chatId(ct.replyToFrom) === id ? 'paciente' : 'consultorio'
+  };
+}
+
 module.exports = async (req, res) => {
   const done = () => res.status(200).json({ ok: true });
   // Llamada de Lia (no de Zavu): trae el secreto del puente. Falla cerrado.
@@ -304,6 +320,8 @@ module.exports = async (req, res) => {
       const fechaMsg = data.createdAt || ev.createdAt || (tsNum > 0 ? new Date(tsNum < 1e12 ? tsNum * 1000 : tsNum).toISOString() : null);
       const base = { texto: body, messageId: msgId, fecha: fechaMsg };
       if (/^https?:\/\//i.test(mediaUrl)) base.media = { url: mediaUrl, mimeType: ct.mimeType || data.mimeType || '' };
+      const responde = repliedTo(data, id);
+      if (responde) base.responde = responde;
 
       // Bot apagado (en el chat o en general): Lia no responde, pero si ya conoce
       // el chat se le guarda lo que escribio el paciente para que no pierda el hilo.
