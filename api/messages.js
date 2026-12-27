@@ -23,9 +23,7 @@ module.exports = async (req, res) => {
       const r = await fetch(url, { headers: H });
       if (r.status === 401) { res.status(401).json({ error: 'unauthorized_zavu' }); return; }
       const d = await r.json().catch(() => ({}));
-      let items = (d && d.items) || [];
-      // Esta bandeja muestra SOLO las conversaciones de su propio numero.
-      if (SENDER) { const _f = items.filter(c => (c.senderId || '') === SENDER); if (_f.length) items = _f; }
+      const items = (d && d.items) || [];
       for (const c of items) {
         const who = c.contactIdentifier || '';
         if (!who) continue;
