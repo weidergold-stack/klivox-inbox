@@ -283,6 +283,14 @@ module.exports = async (req, res) => {
     const myNum = (data.to || '').replace(/\D/g, ''); // NUESTRO numero (el sender)
     if (!from) return done();
 
+    // El nombre de WhatsApp del paciente, para mostrarlo en la bandeja. Va por su
+    // lado: no demora la respuesta de Lia.
+    try {
+      const { despues, pausa } = require('../lib/respuestas');
+      const tarea = require('../lib/nombres').guardar(data).catch(() => {});
+      if (!despues(tarea)) await Promise.race([tarea, pausa(800)]);
+    } catch (_) {}
+
     const KEY = process.env.ZAVU_API_KEY, SENDER = process.env.ZAVU_SENDER, AKEY = process.env.ANTHROPIC_API_KEY;
     if (!KEY) return done();
     const zh = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };

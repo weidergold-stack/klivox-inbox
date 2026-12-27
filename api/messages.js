@@ -5,7 +5,12 @@
 // incompleto frente a Zavu. Aquí paginamos TODAS las conversaciones y
 // devolvemos el último mensaje de cada una como preview; el historial completo
 // lo trae /api/thread al abrir el chat.
+// Cada chat lleva tambien `name`: el nombre que el paciente tiene en WhatsApp
+// ('' si no hay). Sale de Redis, no de una consulta a Zavu por chat (lib/nombres.js).
 // Env: ZAVU_API_KEY, ZAVU_SENDER (opcional), INBOX_PASSWORD
+const NOM = require('../lib/nombres');
+const { despues, pausa } = require('../lib/respuestas');
+
 module.exports = async (req, res) => {
   if ((req.headers['x-inbox-pass'] || '') !== process.env.INBOX_PASSWORD) {
     res.status(401).json({ error: 'unauthorized' }); return;
@@ -16,7 +21,7 @@ module.exports = async (req, res) => {
   if (SENDER) H['Zavu-Sender'] = SENDER;
   const ZAVU = 'https://api.zavu.dev/v1';
   try {
-    const messages = [];
+    const messages = [], chats = [];
     let cursor = '', pages = 0;
     do {
       const url = ZAVU + '/conversations?limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
@@ -29,6 +34,7 @@ module.exports = async (req, res) => {
         if (!who) continue;
         const lm = c.lastMessage || {};
         const inbound = lm.direction === 'inbound';
+        chats.push({ who, contactId: c.contactId || '', username: (c.whatsapp || {}).username || '' });
         messages.push({
           convId: c.id || '',
           id: lm.id || '',
@@ -44,6 +50,13 @@ module.exports = async (req, res) => {
       cursor = (d && d.nextCursor) || '';
       pages++;
     } while (cursor && pages < 40);
+    // Los nombres nunca frenan la lista: si Redis no contesta en 1,5 s, salen sin nombre.
+    try {
+      const nombres = await Promise.race([NOM.leer(chats), pausa(1500)]);
+      if (nombres) messages.forEach((m, i) => { m.name = nombres[i] || ''; });
+    } catch (_) {}
+    const sync = NOM.sincronizar().catch(() => {});
+    if (!despues(sync)) await Promise.race([sync, pausa(1500)]);
     res.status(200).json({ messages });
   } catch (e) {
     res.status(200).json({ messages: [], error: String(e) });
