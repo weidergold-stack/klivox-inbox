@@ -66,8 +66,16 @@ module.exports = async (req, res) => {
 
     if (rol === 'bot') {
       // El bot no pisa un estado puesto a mano por el equipo.
-      const chk = await BS.pipeline([['SISMEMBER', KMAN, id]]);
+      const chk = await BS.pipeline([['SISMEMBER', KMAN, id], ['HGET', K, id]]);
       if (chk && Number(chk[0]) === 1) { res.status(200).json({ ok: true, omitido: 'manual' }); return; }
+      // soloSi: lista de etapas desde las que SÍ se puede auto-cambiar. Sin valor
+      // (o etapa por defecto) siempre se permite. Así un auto de "Soporte" o
+      // "Por retomar" no pisa una cita ya agendada ni una etapa clínica.
+      const actual = (chk && chk[1]) || '';
+      if (Array.isArray(b.soloSi) && b.soloSi.length) {
+        const ok = !actual || b.soloSi.indexOf(actual) !== -1;
+        if (!ok) { res.status(200).json({ ok: true, omitido: 'etapa_actual' }); return; }
+      }
       await BS.pipeline([['HSET', K, id, stage]]);
     } else {
       // A mano: fija la etapa y la marca como manual (gana sobre el auto).
