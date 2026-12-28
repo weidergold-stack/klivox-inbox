@@ -1,6 +1,11 @@
 // api/templates.js — lista las plantillas de WhatsApp (con estado Meta) desde Zavu.
 // Devuelve el formato que espera index.html: { templates:[{name,status,sid,varCount,body,category,buttons}] }
 // Env: ZAVU_API_KEY, ZAVU_SENDER (opcional), INBOX_PASSWORD
+//
+// La cuenta de Zavu es COMPARTIDA (varios números: Aureum y Weider), y /v1/templates
+// devuelve TODAS las plantillas de la cuenta. Esta bandeja muestra SOLO las suyas,
+// filtrando por el nombre (convención: las de Aureum llevan "aureum"). Se puede
+// ajustar con TEMPLATES_INCLUYE / TEMPLATES_EXCLUYE (subcadenas del nombre).
 module.exports = async (req, res) => {
   if ((req.headers['x-inbox-pass'] || '') !== process.env.INBOX_PASSWORD) {
     res.status(401).json({ error: 'unauthorized' }); return;
@@ -23,10 +28,10 @@ module.exports = async (req, res) => {
       return {
         name: t.name,
         status: statusMap[t.status] || 'pending',
-        sid: t.id,          // index.html lo reenvía como contentSid a /api/send
+        sid: t.id, // index.html lo reenvía como contentSid a /api/send
         varCount: vars,
         body: t.body || '',
-        category,           // UTILITY | MARKETING | AUTHENTICATION (para el costo estimado)
+        category, // UTILITY | MARKETING | AUTHENTICATION (para el costo estimado)
         buttons
       };
     });
@@ -52,7 +57,13 @@ module.exports = async (req, res) => {
       } catch (_e) {}
     }
   }
-  res.status(200).json({ templates });
+  // --- Esta bandeja (Weider) oculta las plantillas de Aureum ---
+  const INC = (process.env.TEMPLATES_INCLUYE || '').toLowerCase().trim();
+  const EXC = (process.env.TEMPLATES_EXCLUYE || 'aureum').toLowerCase().trim();
+  let visibles = templates;
+  if (INC) visibles = visibles.filter(function (t) { return (t.name || '').toLowerCase().indexOf(INC) !== -1; });
+  if (EXC) visibles = visibles.filter(function (t) { return (t.name || '').toLowerCase().indexOf(EXC) === -1; });
+  res.status(200).json({ templates: visibles });
   } catch (e) {
     res.status(200).json({ templates: [], error: String(e) });
   }
