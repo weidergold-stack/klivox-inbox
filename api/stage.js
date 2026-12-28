@@ -65,21 +65,29 @@ module.exports = async (req, res) => {
     if (!ETAPAS.includes(stage)) { res.status(400).json({ error: 'etapa_invalida' }); return; }
 
     if (rol === 'bot') {
-      // El bot no pisa un estado puesto a mano por el equipo.
       const chk = await BS.pipeline([['SISMEMBER', KMAN, id], ['HGET', K, id]]);
-      if (chk && Number(chk[0]) === 1) { res.status(200).json({ ok: true, omitido: 'manual' }); return; }
-      // soloSi: lista de etapas desde las que SÍ se puede auto-cambiar. Sin valor
-      // (o etapa por defecto) siempre se permite. Así un auto de "Soporte" o
-      // "Por retomar" no pisa una cita ya agendada ni una etapa clínica.
+      const manual = chk && Number(chk[0]) === 1;
       const actual = (chk && chk[1]) || '';
-      if (Array.isArray(b.soloSi) && b.soloSi.length) {
+      // El bot NO pisa un estado puesto a mano... salvo force:true (un hecho real,
+      // p. ej. Victoria creó la cita): ahí corrige y libera la marca manual.
+      if (manual && !b.force) { res.status(200).json({ ok: true, omitido: 'manual' }); return; }
+      // soloSi: lista de etapas desde las que SÍ se puede auto-cambiar. Sin valor
+      // (o etapa por defecto) siempre se permite. Así "Soporte" o "Por retomar"
+      // no pisan una cita ya agendada ni una etapa clínica.
+      if (!b.force && Array.isArray(b.soloSi) && b.soloSi.length) {
         const ok = !actual || b.soloSi.indexOf(actual) !== -1;
         if (!ok) { res.status(200).json({ ok: true, omitido: 'etapa_actual' }); return; }
       }
+      if (b.force && manual) await BS.pipeline([['SREM', KMAN, id]]);
       await BS.pipeline([['HSET', K, id, stage]]);
     } else {
-      // A mano: fija la etapa y la marca como manual (gana sobre el auto).
-      await BS.pipeline([['HSET', K, id, stage], ['SADD', KMAN, id]]);
+      // A mano. Poner "Atención Inicial" = devolver el chat al AUTOMÁTICO (quita la
+      // marca manual). Cualquier otra etapa gana sobre el auto (marca manual).
+      if (stage === 'Atención Inicial') {
+        await BS.pipeline([['HSET', K, id, stage], ['SREM', KMAN, id]]);
+      } else {
+        await BS.pipeline([['HSET', K, id, stage], ['SADD', KMAN, id]]);
+      }
     }
     res.status(200).json({ ok: true, id, stage, por: rol });
     return;
