@@ -1083,5 +1083,125 @@ function bcOpen(){
 setTimeout(function(){bcButton();bcLoad();},900);
 
 </script>
+<style>
+.etchip{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;margin-top:4px;cursor:pointer;border:1px solid;white-space:nowrap;line-height:1.6}
+.etflt{margin:2px 12px 6px;width:calc(100% - 24px);font-size:12.5px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:#fff;color:#333}
+.etpop{position:fixed;z-index:100001;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.22);min-width:200px;padding:4px;max-height:62vh;overflow:auto}
+.etopt{padding:8px 10px;font-size:13px;cursor:pointer;border-radius:6px;color:#222;display:flex;align-items:center;gap:8px}
+.etopt:hover{background:#f0f0f0}
+.etdot{width:10px;height:10px;border-radius:50%;flex:0 0 auto}
+</style>
+<script>
+(function () {
+  // Pipeline de etapas (replica el embudo "Pacientes" del CRM). Módulo autocontenido:
+  // no modifica el código de la bandeja; pinta un chip por chat y un filtro, y
+  // guarda/lee la etapa en /api/stage.
+  var ETAPAS = [
+    ['Atención Inicial', '#8696a0'],
+    ['En conversación', '#1e88e5'],
+    ['Cita Agendada', '#00a884'],
+    ['No asistió', '#fb8c00'],
+    ['Asistió con plan', '#26a69a'],
+    ['Solo pagó valoración', '#00acc1'],
+    ['Inició tratamiento', '#2e7d32'],
+    ['Soporte', '#8e24aa'],
+    ['Perdido - no contestó', '#9e9e9e'],
+    ['Perdido - dijo que no', '#c62828'],
+    ['Por retomar', '#f9a825'],
+    ['Por reagendar', '#ef6c00']
+  ];
+  var COLOR = {};
+  ETAPAS.forEach(function (e) { COLOR[e[0]] = e[1]; });
+  var stages = {}, filtro = '';
+
+  function hdr2() {
+    return { 'x-inbox-pass': (window.PASS || localStorage.getItem('kv_pass') || ''), 'Content-Type': 'application/json' };
+  }
+  function idOf(num) {
+    try { return window.botId ? window.botId(num) : String(num || '').replace('whatsapp:', '').replace(/[^0-9A-Za-z]/g, '').toLowerCase(); }
+    catch (_) { return String(num || '').toLowerCase(); }
+  }
+  function cargar() {
+    fetch('/api/stage', { headers: hdr2() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.stages) { stages = d.stages; pintar(); } })
+      .catch(function () {});
+  }
+  function setEtapa(num, st) {
+    stages[idOf(num)] = st; pintar();
+    fetch('/api/stage', { method: 'POST', headers: hdr2(), body: JSON.stringify({ number: num, stage: st }) }).catch(function () {});
+  }
+  function cerrarPop() {
+    var p = document.getElementById('etpop'); if (p) p.remove();
+    document.removeEventListener('click', outPop, true);
+  }
+  function outPop(e) {
+    var p = document.getElementById('etpop');
+    if (p && !p.contains(e.target) && !(e.target.closest && e.target.closest('.etchip'))) cerrarPop();
+  }
+  function abrirPop(num, chip) {
+    cerrarPop();
+    var p = document.createElement('div'); p.id = 'etpop'; p.className = 'etpop';
+    ETAPAS.forEach(function (e) {
+      var o = document.createElement('div'); o.className = 'etopt';
+      o.innerHTML = '<span class="etdot" style="background:' + e[1] + '"></span>' + e[0];
+      o.onclick = function (ev) { ev.stopPropagation(); setEtapa(num, e[0]); cerrarPop(); };
+      p.appendChild(o);
+    });
+    document.body.appendChild(p);
+    var r = chip.getBoundingClientRect();
+    p.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 210)) + 'px';
+    p.style.top = (r.bottom + 4) + 'px';
+    setTimeout(function () { document.addEventListener('click', outPop, true); }, 0);
+  }
+  function pintar() {
+    var cont = document.getElementById('convs'); if (!cont) return;
+    var rows = cont.querySelectorAll('.conv');
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var oc = row.getAttribute('onclick') || '';
+      var m = oc.match(/open_\('([^']+)'\)/); if (!m) continue;
+      var num = m[1];
+      var st = stages[idOf(num)] || 'Atención Inicial';
+      row.style.display = (filtro && st !== filtro) ? 'none' : '';
+      var meta = row.querySelector('.meta'); if (!meta) continue;
+      var chip = meta.querySelector('.etchip');
+      if (!chip) {
+        chip = document.createElement('span'); chip.className = 'etchip';
+        meta.appendChild(chip);
+        (function (n, c) { c.addEventListener('click', function (ev) { ev.stopPropagation(); abrirPop(n, c); }); })(num, chip);
+      }
+      chip.textContent = st;
+      var col = COLOR[st] || '#8696a0';
+      chip.style.color = col; chip.style.borderColor = col; chip.style.background = col + '1a';
+    }
+  }
+  function filtroUI() {
+    var side = document.getElementById('side'); if (!side || document.getElementById('etflt')) return;
+    var sel = document.createElement('select'); sel.id = 'etflt'; sel.className = 'etflt';
+    sel.innerHTML = '<option value="">\uD83C\uDFF7\uFE0F Etapa: todas</option>' +
+      ETAPAS.map(function (e) { return '<option value="' + e[0] + '">' + e[0] + '</option>'; }).join('');
+    sel.onchange = function () { filtro = sel.value; pintar(); };
+    var fw = side.querySelector('.fltwrap');
+    if (fw && fw.parentNode) fw.parentNode.insertBefore(sel, fw.nextSibling);
+    else { var sw = side.querySelector('.searchwrap'); if (sw && sw.parentNode) sw.parentNode.insertBefore(sel, sw.nextSibling); }
+  }
+  function init() {
+    filtroUI(); cargar();
+    var cont = document.getElementById('convs');
+    if (cont && window.MutationObserver) { new MutationObserver(function () { pintar(); }).observe(cont, { childList: true }); }
+    setInterval(cargar, 12000);
+  }
+  var tries = 0;
+  var iv = setInterval(function () {
+    tries++;
+    var app = document.getElementById('app');
+    if (document.getElementById('convs') && app && !app.classList.contains('hidden')) { clearInterval(iv); init(); }
+    else if (tries > 1200) { clearInterval(iv); }
+  }, 500);
+})();
+
+</script>
+
 </body>
 </html>
