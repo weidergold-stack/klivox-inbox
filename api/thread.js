@@ -66,6 +66,33 @@ module.exports = async (req, res) => {
         date: m.createdAt || m.updatedAt || new Date().toISOString()
       });
     }
+    // El canal no devuelve el archivo de un mensaje de plantilla: el plan de
+    // tratamiento y los comprobantes se veian aqui como texto suelto, sin el
+    // PDF. Clinify si sabe que archivo mando y con que id de mensaje, asi que
+    // se lo preguntamos y lo pegamos al mensaje que le corresponde.
+    try {
+      const CL_URL = process.env.CLINIFY_URL || 'https://jummdsxswnsuqtsjwfqi.supabase.co';
+      const CL_KEY = process.env.CLINIFY_LLAVE_PUBLICA || 'sb_publishable_iL_C4gTVLnarQeLOjVEbmw_iCdEbTsy';
+      const CL_SEC = process.env.CLINIFY_SECRETO || '';
+      const faltan = out.some((m) => m.direction === 'outbound' && !m.mediaUrl);
+      if (CL_SEC && faltan) {
+        const cr = await fetch(CL_URL + '/rest/v1/rpc/clinify_envios_de', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: CL_KEY, Authorization: 'Bearer ' + CL_KEY },
+          body: JSON.stringify({ p_secreto: CL_SEC, p_telefono: contact || qnum })
+        });
+        const cdoc = await cr.json().catch(() => ({}));
+        const porId = {};
+        for (const e of (cdoc && cdoc.envios) || []) if (e && e.mensajeId) porId[e.mensajeId] = e;
+        for (const m of out) {
+          const e = porId[m.id];
+          if (!e || m.mediaUrl) continue;
+          if (e.url) { m.mediaUrl = e.url; m.filename = e.archivo || 'Documento'; }
+          else if (e.archivo) { m.body = (m.body ? m.body + '\n\n' : '') + '\uD83D\uDCCE ' + e.archivo + ' (enviado)'; }
+        }
+      }
+    } catch (e) { /* si Clinify no responde, el hilo se muestra igual que antes */ }
+
     out.sort((a, b) => new Date(a.date) - new Date(b.date));
     res.status(200).json({ messages: out });
   } catch (e) {
