@@ -30,7 +30,7 @@ module.exports = async (req, res) => {
       const d = await r.json().catch(() => ({}));
       let items = (d && d.items) || [];
       // Esta bandeja muestra SOLO las conversaciones de su propio numero.
-      if (SENDER) { const _f = items.filter(c => (c.senderId || '') === SENDER); if (_f.length) items = _f; }
+      if (SENDER) items = items.filter(c => (c.senderId || '') === SENDER);
       for (const c of items) {
         const who = c.contactIdentifier || '';
         if (!who) continue;
