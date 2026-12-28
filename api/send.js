@@ -169,6 +169,19 @@ module.exports = async (req, res) => {
   try {
     const BS = require('../lib/botstate');
     await BS.humanTookOver(to);
+    // El equipo entro al chat: etapa -> "Soporte" si venia en etapa temprana y
+    // no fue puesta a mano. No pisa citas agendadas ni etapas clinicas.
+    try {
+      const _id = BS.chatId(to);
+      const _NS = process.env.INBOX_NS || 'default';
+      const _ck = await BS.pipeline([['SISMEMBER', 'etapaman:' + _NS, _id], ['HGET', 'etapa:' + _NS, _id]]);
+      const _man = _ck && Number(_ck[0]) === 1;
+      const _act = (_ck && _ck[1]) || '';
+      if (!_man && (!_act || _act === 'Atenci\u00f3n Inicial' || _act === 'En conversaci\u00f3n' || _act === 'Por retomar')) {
+        await BS.pipeline([['HSET', 'etapa:' + _NS, _id, 'Soporte']]);
+      }
+    } catch (_) {}
+
     // Si Lia venia atendiendo ese chat, se le avisa para que ceda el caso
     // (sin esto le haria seguimiento a un paciente que ya atiende una persona).
     if (await BS.liaKnows(to)) await BS.lia('humano', to, { texto: text || (contentSid ? '(plantilla enviada por el equipo)' : '(archivo enviado por el equipo)') }, 4000);
