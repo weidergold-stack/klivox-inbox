@@ -122,12 +122,26 @@ module.exports = async (req, res) => {
         const on = (typeof b.on === 'boolean') ? b.on : !b.paused;
         const ok = await BS.setOn(b.number, on);
         if (!ok) return res.status(500).json({ error: 'kv_error' });
+        // Al encender: si el chat estaba en "Soporte" vuelve a "Atención Inicial" y al automatico
+        // (se quita la marca manual). Cualquier otra etapa (cita agendada, clinicas) no se toca.
+        // Va antes de avisarle a Lia, para no pisar una etapa que ella cambie al retomar.
+        let etapa;
+        if (on) {
+          try {
+            const id = BS.chatId(b.number), K = 'etapa:' + BS.NS;
+            const act = await BS.pipeline([['HGET', K, id]]);
+            if (act && act[0] === 'Soporte') {
+              const w = await BS.pipeline([['HSET', K, id, 'Atención Inicial'], ['SREM', 'etapaman:' + BS.NS, id]]);
+              if (w) etapa = 'Atención Inicial';
+            }
+          } catch (_) {}
+        }
         // Lia se entera de que le devolvieron o le quitaron el chat.
         try { if (await BS.liaKnows(b.number)) await BS.lia(on ? 'bot_on' : 'bot_off', b.number, null, 4000); } catch (_) {}
         // Recien encendido: Lia retoma lo que el paciente dejo sin contestar.
         let retomados = 0;
         if (on) { try { retomados = await retomar(b.number, b.convId); } catch (_) {} }
-        return res.status(200).json({ ok: true, number: b.number, on, paused: !on, retomados });
+        return res.status(200).json({ ok: true, number: b.number, on, paused: !on, retomados, etapa });
       }
 
       const val = b.paused ? '1' : '0';
