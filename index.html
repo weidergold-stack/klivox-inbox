@@ -169,16 +169,12 @@
       <button class="ico" title="Salir" onclick="logout()">⎋</button>
     </div>
     <div class="searchwrap"><input id="search" placeholder="🔍  Buscar por nombre o número…" oninput="renderConvs()"/></div><div class="fltwrap"><button id="fltAll" class="flt active" onclick="setFilter(false)">Todos</button><button id="fltUnread" class="flt" onclick="setFilter(true)">No leídos</button></div>
-    <div class="usage loading" id="usage" title="Consumo del mes en curso">
+    <div class="usage loading" id="usage" title="Gasto del mes en curso, en dólares">
       <div class="usage-row">
-        <span class="u-count" id="uCount"><b>—</b> / 2.000 msgs</span>
-        <span class="badge ok" id="uPlan">Plan —</span>
+        <span class="u-count">Gasto del mes</span>
+        <span class="u-count"><b id="uTotal">—</b></span>
       </div>
-      <div class="usage-bar"><div class="usage-fill" id="uFill"></div></div>
-      <div class="usage-row2">
-        <span>Meta este mes: <b id="uMeta">$0.00</b></span>
-        <span id="uTotal"></span>
-      </div>
+      <div class="usage-row2" style="margin-top:3px"><span id="uDet"></span></div>
     </div>
     <div class="sub" id="sub"></div>
     <div class="convs" id="convs"></div>
@@ -321,31 +317,23 @@ async function login(){
   document.getElementById('app').classList.remove('hidden');
   await load();loadMetaTemplates();loadUsage();renderSub();
   if(subDaysLeft()<=3) subAlertModal();
-  setInterval(load,5000);loadBotStates();setInterval(loadBotStates,10000);setInterval(loadMetaTemplates,60000);setInterval(loadUsage,60000);setInterval(renderSub,3600000);
+  setInterval(load,5000);loadBotStates();setInterval(loadBotStates,10000);setInterval(loadMetaTemplates,60000);setInterval(loadUsage,300000);setInterval(renderSub,3600000);
 }
 
 function fmtMoney(n){return '$'+(Number(n)||0).toFixed(2)}
+/* Gasto del mes en USD, todo junto: Claude + notas de voz (lo registra Victoria) + Meta
+   (plantillas, desde Zavu). Si una fuente falla se dice "sin dato" en vez de sumar cero. */
+function fmtGasto(n){return n==null?'sin dato':(n>0&&n<0.01?'<$0.01':fmtMoney(n));}
 async function loadUsage(){
-  try{
-    const r=await fetch('/api/usage',{headers:hdr()});
-    if(!r.ok)return;
-    const d=await r.json();
-    const box=document.getElementById('usage');box.classList.remove('loading');
-    const limit=d.limit||2000, count=d.count||0;
-    const pct=Math.min(100, Math.round(count/limit*100));
-    document.getElementById('uCount').innerHTML='<b>'+count.toLocaleString('es-CO')+(d.truncated?'+':'')+'</b> / '+limit.toLocaleString('es-CO')+' msgs';
-    const fill=document.getElementById('uFill');
-    fill.style.width=pct+'%';
-    fill.className='usage-fill'+(count>limit?' over':(pct>=80?' warn':''));
-    const plan=document.getElementById('uPlan');
-    plan.textContent='Plan '+(d.plan||'Esencial');
-    plan.className='badge '+(d.plan==='Pro'?'wait':'ok');
-    document.getElementById('uMeta').textContent=fmtMoney(d.spentMeta);
-    const tot=document.getElementById('uTotal');
-    if(d.balance&&d.balance.totalSpent!=null){tot.innerHTML='Total gastado: <b>'+fmtMoney(d.balance.totalSpent)+'</b>';}
-    else if(d.spentTotal){tot.innerHTML='Zavu: <b>'+fmtMoney(d.spentTotal)+'</b>';}
-    else tot.textContent='';
-  }catch(e){}
+  const pedir=async function(u){try{const r=await fetch(u,{headers:hdr()});return r.ok?await r.json():null;}catch(e){return null;}};
+  const [us,ia]=await Promise.all([pedir('/api/usage'),pedir('/api/costos')]);
+  const okIA=!!(ia&&ia.ok);
+  const meta=us?(Number(us.spentMeta)||0):null, claude=okIA?ia.claude.usd:null, audios=okIA?ia.audios.usd:null;
+  if(meta==null&&claude==null)return; // sin conexion: queda el ultimo dato
+  document.getElementById('usage').classList.remove('loading');
+  document.getElementById('uTotal').textContent=fmtGasto((meta||0)+(claude||0)+(audios||0))+' USD';
+  document.getElementById('uDet').textContent='Claude '+fmtGasto(claude)+' · Audios '+fmtGasto(audios)+' · Meta '+fmtGasto(meta);
+  if(okIA)document.getElementById('usage').title='Gasto de '+ia.mes+', en dólares. '+ia.claude.respuestas+' respuestas de Victoria y '+ia.audios.cantidad+' notas de voz. Claude y audios se cuentan desde el 30 de diciembre de 2026; los audios son un estimado.';
 }
 
 /* ───── Bot por chat ─────
