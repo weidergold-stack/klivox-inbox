@@ -169,7 +169,7 @@
       <button class="ico" title="Salir" onclick="logout()">⎋</button>
     </div>
     <div class="searchwrap"><input id="search" placeholder="🔍  Buscar por nombre o número…" oninput="renderConvs()"/></div><div class="fltwrap"><button id="fltAll" class="flt active" onclick="setFilter(false)">Todos</button><button id="fltUnread" class="flt" onclick="setFilter(true)">No leídos</button></div>
-    <div class="usage loading" id="usage" title="Gasto del mes en curso, en dólares">
+    <div class="usage loading" id="usage" title="Gasto del mes en curso">
       <div class="usage-row">
         <span class="u-count">Gasto del mes</span>
         <span class="u-count"><b id="uTotal">—</b></span>
@@ -321,19 +321,23 @@ async function login(){
 }
 
 function fmtMoney(n){return '$'+(Number(n)||0).toFixed(2)}
-/* Gasto del mes en USD, todo junto: Claude + notas de voz (lo registra Victoria) + Meta
+/* Gasto del mes en PESOS (TRM del dia; sin TRM se muestra en dolares), todo junto: Claude + notas de voz (lo registra Victoria) + Meta
    (plantillas, desde Zavu). Si una fuente falla se dice "sin dato" en vez de sumar cero. */
-function fmtGasto(n){return n==null?'sin dato':(n>0&&n<0.01?'<$0.01':fmtMoney(n));}
+function fmtGasto(n,trm){
+  if(n==null)return 'sin dato';
+  if(!trm)return (n>0&&n<0.01?'<$0.01':fmtMoney(n))+' USD';
+  const p=n*trm;return p>0&&p<1?'<$1':'$'+Math.round(p).toLocaleString('es-CO');
+}
 async function loadUsage(){
   const pedir=async function(u){try{const r=await fetch(u,{headers:hdr()});return r.ok?await r.json():null;}catch(e){return null;}};
   const [us,ia]=await Promise.all([pedir('/api/usage'),pedir('/api/costos')]);
-  const okIA=!!(ia&&ia.ok);
+  const okIA=!!(ia&&ia.ok), trm=(ia&&ia.trm)||null;
   const meta=us?(Number(us.spentMeta)||0):null, claude=okIA?ia.claude.usd:null, audios=okIA?ia.audios.usd:null;
   if(meta==null&&claude==null)return; // sin conexion: queda el ultimo dato
   document.getElementById('usage').classList.remove('loading');
-  document.getElementById('uTotal').textContent=fmtGasto((meta||0)+(claude||0)+(audios||0))+' USD';
-  document.getElementById('uDet').textContent='Claude '+fmtGasto(claude)+' · Audios '+fmtGasto(audios)+' · Meta '+fmtGasto(meta);
-  if(okIA)document.getElementById('usage').title='Gasto de '+ia.mes+', en dólares. '+ia.claude.respuestas+' respuestas de Victoria y '+ia.audios.cantidad+' notas de voz. Claude y audios se cuentan desde el 30 de diciembre de 2026; los audios son un estimado.';
+  document.getElementById('uTotal').textContent=fmtGasto((meta||0)+(claude||0)+(audios||0),trm);
+  document.getElementById('uDet').textContent='Claude '+fmtGasto(claude,trm)+' · Audios '+fmtGasto(audios,trm)+' · Meta '+fmtGasto(meta,trm);
+  if(okIA)document.getElementById('usage').title='Gasto de '+ia.mes+(trm?', en pesos (dólar a $'+Math.round(trm).toLocaleString('es-CO')+'). ':', en dólares. ')+ia.claude.respuestas+' respuestas de Victoria y '+ia.audios.cantidad+' notas de voz. Claude y audios se cuentan desde el 30 de diciembre de 2026; los audios son un estimado.';
 }
 
 /* ───── Bot por chat ─────
