@@ -168,7 +168,7 @@
       <button class="ico" title="Llamadas de Lia" onclick="openCalls()">📞</button>
       <button class="ico" title="Salir" onclick="logout()">⎋</button>
     </div>
-    <div class="searchwrap"><input id="search" placeholder="🔍  Buscar por nombre o número…" oninput="renderConvs()"/></div><div class="fltwrap"><button id="fltAll" class="flt active" onclick="setFilter(false)">Todos</button><button id="fltUnread" class="flt" onclick="setFilter(true)">No leídos</button></div>
+    <div class="searchwrap"><input id="search" placeholder="🔍  Buscar por nombre o número…" oninput="renderConvs()"/></div><div class="fltwrap"><button id="fltAll" class="flt active" onclick="setFilter(false)">Todos</button><button id="fltUnread" class="flt" onclick="setFilter(true)">No leídos</button><button class="flt" title="Agendar cita" onclick="openAgendar()">📅 Agendar</button></div>
     <div class="usage loading" id="usage" title="Gasto del mes en curso">
       <div class="usage-row">
         <span class="u-count">Gasto del mes</span>
@@ -577,6 +577,7 @@ function renderThread(num){var _th0=document.getElementById('thread');var _atBot
     `<button class="back" onclick="backToList()" aria-label="Volver">←</button>
      <div class="av">${esc(initials(nameOf(num)))}</div>
      <div class="who"><div class="name">${esc(nameOf(num))}</div><div class="num">${esc(numLabel(num))}</div></div>
+     <button class="botbtn agb" title="Agendar cita" onclick="openAgendar('${num}')"><span>📅</span> Agendar</button>
      <button class="botbtn${chatBotOn(num)?' on':''}" id="chatBotBtn" onclick="toggleChatBot('${num}')">${chatBotOn(num)?'🤖 Bot activo':'🤖 Bot apagado'}</button>
      <button class="ico" title="Marcar como no leído" onclick="markUnread('${num}')">📩</button><button class="ico" title="Editar nombre" onclick="renameContact('${num}')">✎</button>`;
   const th=document.getElementById('thread');var _lm=c.msgs.length?c.msgs[c.msgs.length-1]:null;var _sig=num+'|'+c.msgs.length+'|'+(_lm?(_lm.id+'|'+_lm.date):'')+'|'+c.msgs.slice(-40).map(function(x){return (x.status||'-').charAt(0)+(x.status==='sent'?'1':'');}).join('');var _skip=(th.getAttribute('data-sig')===_sig);if(!_skip)th.setAttribute('data-sig',_sig);
@@ -1193,6 +1194,132 @@ setTimeout(function(){bcButton();bcLoad();},900);
   }, 500);
 })();
 
+</script>
+
+<style>
+.agh{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.agh button{border:1px solid var(--line2);background:#fff;color:var(--txt);border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;cursor:pointer}
+.agh button.on{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.agp{font-size:13px;font-weight:600;margin-top:12px}
+.ag2{display:flex;gap:10px}.ag2>div{flex:1;min-width:0}
+@media(max-width:700px){.main-h .av{display:none}.main-h{gap:6px}.botbtn.agb{font-size:0;padding:6px 9px}.botbtn.agb span{font-size:14px}}
+</style>
+<script>
+(function () {
+  // Boton "Agendar": crea la cita en el calendario del profesional con AUREUM y el celular
+  // ya puestos, para que los recordatorios salgan solos. Habla con /api/agenda.
+  var MOTIVOS = ['Valoración', 'Control', 'Limpieza', 'Ortodoncia', 'Resina', 'Endodoncia', 'Extracción', 'Cirugía', 'Implante', 'Prótesis', 'Diseño de sonrisa', 'Otro'];
+  var PROFS = [['weider', 'Dr. Weider'], ['daniela', 'Dra. Daniela'], ['fernanda', 'Dra. Fernanda']];
+  var TEXTO = {
+    ocupado: 'Ese espacio ya está ocupado en el calendario.',
+    fuera_horario: 'Esa hora está por fuera del horario del profesional.',
+    festivo: 'Ese día es festivo.',
+    pasada: 'Esa hora ya pasó.',
+    nombre: 'Escribe el nombre del paciente.',
+    telefono: 'Revisa el celular: 10 dígitos, o con el código del país si es del exterior.',
+    unauthorized: 'La sesión se cerró. Vuelve a entrar a la bandeja.',
+    sin_respuesta: 'No hubo respuesta. Mira el calendario antes de intentarlo otra vez: la cita pudo quedar creada.'
+  };
+  var st = null, vuelta = 0;
+  function $(id) { return document.getElementById(id); }
+  function at(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  function hoy() { return new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10); }
+  function h12(h) { var n = Number(h.slice(0, 2)); return ((n % 12) || 12) + ':' + h.slice(3) + (n < 12 ? ' am' : ' pm'); }
+  function celular(v) {
+    var s = String(v || '').trim(), d = s.replace(/\D/g, '');
+    if (s.charAt(0) === '+') return d.length >= 10 && d.length <= 15 ? '+' + d : '';
+    if (/^3\d{9}$/.test(d)) return '+57' + d;
+    if (/^573\d{9}$/.test(d)) return '+' + d;
+    return '';
+  }
+  async function pedir(body) {
+    try {
+      var r = await fetch('/api/agenda', { method: 'POST', headers: hdr(), body: JSON.stringify(body) });
+      return (await r.json()) || { ok: false, motivo: 'error' };
+    } catch (_) { return { ok: false, motivo: 'sin_respuesta' }; }
+  }
+  window.openAgendar = function (num) {
+    st = { num: num || '', prof: '', hora: '', listo: false };
+    var nom = num ? (names[num] || waNames[num] || '') : '';
+    $('modalRoot').innerHTML = '<div class="overlay"><div class="modal" id="agBox"><h2>📅 Agendar cita</h2>' +
+      '<label>Celular del paciente</label>' + (num
+        ? '<input value="' + at(numLabel(num)) + '" disabled/>'
+        : '<input id="agTel" placeholder="300 123 4567" inputmode="tel"/>') +
+      '<label>Nombre y apellido</label><input id="agNom" value="' + at(nom) + '" placeholder="Ej: Laura Pérez"/>' +
+      '<div class="ag2"><div><label>Motivo</label><select id="agMot">' + MOTIVOS.map(function (m) { return '<option>' + m + '</option>'; }).join('') + '</select></div>' +
+      '<div><label>Duración</label><select id="agDur">' + [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hora'], [90, '1 h 30'], [120, '2 horas']].map(function (d) { return '<option value="' + d[0] + '"' + (d[0] === 30 ? ' selected' : '') + '>' + d[1] + '</option>'; }).join('') + '</select></div></div>' +
+      '<input id="agOtro" placeholder="¿Cuál motivo?" style="display:none;margin-top:8px"/>' +
+      '<label>Día</label><input id="agDia" type="date" min="' + hoy() + '" value="' + hoy() + '"/>' +
+      '<label>Espacios libres</label><div id="agLib"></div>' +
+      '<div class="agp"><a href="#" id="agMan" style="color:var(--greenD);font-weight:500">Poner otra hora</a></div>' +
+      '<div class="ag2" id="agManBox" style="display:none"><div><label>Profesional</label><select id="agProf">' + PROFS.map(function (p) { return '<option value="' + p[0] + '">' + p[1] + '</option>'; }).join('') + '</select></div><div><label>Hora</label><input id="agHora" type="time" step="300"/></div></div>' +
+      '<label>Nota (opcional)</label><input id="agNota" maxlength="300" placeholder="Ej: trae radiografía"/>' +
+      '<div id="agErr" class="send-err" style="margin-top:10px"></div>' +
+      '<div class="actions"><button class="btn ghost" id="agNo">Cancelar</button><button class="btn" id="agSi">Agendar</button></div></div></div>';
+    $('agNo').onclick = closeModal;
+    $('agSi').onclick = function () { guardar(false); };
+    $('agMot').onchange = function () { $('agOtro').style.display = this.value === 'Otro' ? '' : 'none'; };
+    $('agDur').onchange = $('agDia').onchange = cupos;
+    $('agMan').onclick = function (e) { e.preventDefault(); var b = $('agManBox'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
+    $('agHora').onchange = $('agProf').onchange = function () {
+      if (!$('agHora').value) return;
+      st.prof = $('agProf').value; st.hora = $('agHora').value; marcar();
+    };
+    cupos();
+  };
+  function marcar() {
+    [].forEach.call(document.querySelectorAll('#agLib button'), function (b) {
+      b.className = b.getAttribute('data-p') === st.prof && b.getAttribute('data-h') === st.hora ? 'on' : '';
+    });
+    limpiar();
+  }
+  function limpiar() { if ($('agErr')) $('agErr').textContent = ''; if ($('agSi')) { $('agSi').textContent = 'Agendar'; $('agSi').onclick = function () { guardar(false); }; } }
+  async function cupos() {
+    var yo = ++vuelta, caja = $('agLib');
+    st.prof = ''; st.hora = ''; $('agHora').value = ''; limpiar();
+    if (!$('agDia').value) { caja.innerHTML = '<div class="muted-note">Elige el día.</div>'; return; }
+    caja.innerHTML = '<div class="muted-note">Buscando espacios…</div>';
+    var d = await pedir({ accion: 'libres', fecha: $('agDia').value, durMin: Number($('agDur').value) });
+    if (yo !== vuelta || !$('agLib')) return;
+    if (!d.ok) { caja.innerHTML = '<div class="muted-note">' + (d.motivo === 'unauthorized' ? TEXTO.unauthorized : 'No pude leer el calendario. Cambia el día o intenta de nuevo.') + '</div>'; return; }
+    var con = d.profs.filter(function (p) { return p.horas.length; });
+    caja.innerHTML = con.length ? con.map(function (p) {
+      return '<div class="agp">' + at(p.nombre) + '</div><div class="agh">' + p.horas.map(function (h) {
+        return '<button type="button" data-p="' + at(p.prof) + '" data-h="' + at(h) + '">' + h12(h) + '</button>';
+      }).join('') + '</div>';
+    }).join('') : '<div class="muted-note">' + (d.festivo ? 'Ese día es festivo.' : 'No hay espacios libres ese día.') + '</div>';
+    [].forEach.call(caja.querySelectorAll('button'), function (b) {
+      b.onclick = function () { st.prof = b.getAttribute('data-p'); st.hora = b.getAttribute('data-h'); $('agHora').value = ''; marcar(); };
+    });
+  }
+  async function guardar(forzar) {
+    var s = st, err = $('agErr'), si = $('agSi');
+    var tel = s.num || celular($('agTel').value), nom = $('agNom').value.trim();
+    var mot = $('agMot').value === 'Otro' ? $('agOtro').value.trim() : $('agMot').value;
+    err.textContent = '';
+    if (!tel) { err.textContent = TEXTO.telefono; return; }
+    if (!nom) { err.textContent = TEXTO.nombre; return; }
+    if (!mot) { err.textContent = 'Escribe el motivo de la cita.'; return; }
+    if (!s.prof || !s.hora) { err.textContent = 'Elige la hora de la cita.'; return; }
+    var dia = $('agDia').value, hora = s.hora;
+    si.disabled = true; si.textContent = 'Agendando…';
+    var d = await pedir({ accion: 'crear', prof: s.prof, fecha: dia, hora: hora, durMin: Number($('agDur').value), paciente: nom, motivo: mot, telefono: tel, notas: $('agNota').value.trim(), forzar: forzar });
+    if (d.ok && !names[tel]) { try { names[tel] = nom; var c = {}; c[tel] = nom; saveNames(c); renderConvs(); } catch (_) {} }
+    if (s !== st || !$('agBox')) return;
+    si.disabled = false; limpiar();
+    if (!d.ok) {
+      err.textContent = TEXTO[d.motivo] || 'No se pudo crear la cita. Intenta de nuevo.';
+      if (d.motivo === 'ocupado' || d.motivo === 'fuera_horario' || d.motivo === 'festivo') {
+        si.textContent = 'Agendar de todas formas'; si.onclick = function () { guardar(true); };
+      }
+      return;
+    }
+    var f = new Date(dia + 'T12:00:00Z').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+    $('agBox').innerHTML = '<h2>✅ Cita creada</h2><p style="line-height:1.5"><b>' + at(nom) + '</b><br>' + at(mot) + ' con ' + at(d.profesional) + '<br>' + f + ', ' + h12(hora) + '</p>' +
+      '<div class="muted-note">Ya está en el calendario. Al paciente todavía no se le ha escrito nada: confírmale por el chat.</div>' +
+      '<div class="actions"><button class="btn" onclick="closeModal()">Listo</button></div>';
+  }
+})();
 </script>
 
 </body>
