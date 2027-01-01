@@ -1322,5 +1322,110 @@ setTimeout(function(){bcButton();bcLoad();},900);
 })();
 </script>
 
+<style>
+.avbar{display:none;margin:0 12px 8px;padding:8px 12px;border:1px solid #f0c36d;background:#fff8e1;color:#7a5200;border-radius:10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.avbar.si{display:block}
+.avc{border:1px solid var(--line2);border-radius:10px;padding:12px;margin-top:10px}
+.avc small{color:var(--muted);display:block;margin-top:2px}
+.avc .agh{align-items:center}
+.avf{display:flex;gap:8px;margin-top:8px}.avf input{flex:1;min-width:0}.avf .btn{width:auto;padding:10px 14px}
+.avc a{display:inline-block;margin-top:8px;font-size:12.5px;color:var(--muted)}
+</style>
+<script>
+(function () {
+  // Aviso de citas que el equipo hizo a mano en el calendario y quedaron sin celular o sin
+  // AUREUM: sin eso no les sale recordatorio. Se completan aqui mismo. Habla con /api/agenda.
+  var citas = [];
+  var FALTA = { celular: 'Le falta el celular', aureum: 'Le falta AUREUM', ambos: 'Le falta el celular y AUREUM' };
+  function at(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  function plano(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(function (x) { return x.length > 2; }); }
+  function contacto(v) {
+    var s = String(v || '').trim(), d = s.replace(/\D/g, '');
+    if (/^[A-Za-z]{2}\.\d{6,}$/.test(s)) return s;
+    if (s.charAt(0) === '+') return d.length >= 10 && d.length <= 15 ? '+' + d : '';
+    if (/^3\d{9}$/.test(d)) return '+57' + d;
+    if (/^573\d{9}$/.test(d)) return '+' + d;
+    return '';
+  }
+  async function pedir(body) {
+    try {
+      var r = await fetch('/api/agenda', { method: 'POST', headers: hdr(), body: JSON.stringify(body) });
+      return (await r.json()) || { ok: false };
+    } catch (_) { return { ok: false }; }
+  }
+  // Chats cuyo nombre comparte al menos dos palabras con el de la cita.
+  function parecidos(titulo) {
+    var t = plano(titulo.split('(')[0]), vistos = {}, out = [];
+    Object.keys(names).concat(Object.keys(waNames), Object.keys(convs)).forEach(function (n) {
+      if (vistos[n]) return; vistos[n] = 1;
+      var p = plano(names[n] || waNames[n] || '');
+      if (contacto(n) && t.filter(function (x) { return p.indexOf(x) !== -1; }).length >= 2) out.push(n);
+    });
+    return out.slice(0, 3);
+  }
+  function barra() {
+    var b = document.getElementById('avBar'), c = document.getElementById('convs');
+    if (!b && c) {
+      b = document.createElement('button'); b.id = 'avBar'; b.className = 'avbar'; b.onclick = window.openIncompletas;
+      c.parentNode.insertBefore(b, c);
+    }
+    if (!b) return;
+    b.className = 'avbar' + (citas.length ? ' si' : '');
+    b.textContent = '⚠️ ' + (citas.length === 1 ? '1 cita sin recordatorio' : citas.length + ' citas sin recordatorio') + ' · Completar';
+  }
+  async function cargar() {
+    var d = await pedir({ accion: 'incompletas' });
+    if (d.ok && d.citas) { citas = d.citas; barra(); }
+  }
+  function cuando(iso) {
+    return new Date(iso).toLocaleString('es-CO', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/Bogota' });
+  }
+  window.openIncompletas = function () {
+    document.getElementById('modalRoot').innerHTML = '<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal" id="avBox" style="width:480px"></div></div>';
+    lista();
+  };
+  function lista() {
+    var box = document.getElementById('avBox'); if (!box) return;
+    box.innerHTML = '<h2>Citas sin recordatorio</h2><div class="muted-note">Se crearon a mano en el calendario y les falta un dato. Al guardar, la cita queda con AUREUM y el celular.</div>' +
+      (citas.length ? '' : '<p style="margin-top:16px">✅ No hay citas por completar.</p>') +
+      citas.map(function (c, i) {
+        var par = c.telefono ? [] : parecidos(c.titulo);
+        return '<div class="avc" data-i="' + i + '"><b>' + at(c.titulo) + '</b><small>' + at(cuando(c.inicioISO)) + ' · ' + at(c.profesional) + '</small><small style="color:#b26a00">' + FALTA[c.falta] + '</small>' +
+          (par.length ? '<div class="agh"><small>¿Es este chat?</small>' + par.map(function (n) { return '<button type="button" data-n="' + at(n) + '">' + at(nameOf(n)) + ' · ' + at(numLabel(n)) + '</button>'; }).join('') + '</div>' : '') +
+          '<div class="avf"><input placeholder="Celular: 300 123 4567" inputmode="tel" value="' + at(c.telefono) + '"/><button class="btn" type="button">Guardar</button></div>' +
+          '<div class="send-err"></div><a href="#">' + (c.falta === 'celular' ? 'No tengo el celular, quitar del aviso' : 'No es de Aureum, quitar del aviso') + '</a></div>';
+      }).join('') + '<div class="actions"><button class="btn ghost" type="button" onclick="closeModal()">Cerrar</button></div>';
+    [].forEach.call(box.querySelectorAll('.avc'), function (el) {
+      var c = citas[Number(el.getAttribute('data-i'))], inp = el.querySelector('input'), ok = el.querySelector('.btn'), err = el.querySelector('.send-err'), no = el.querySelector('a');
+      [].forEach.call(el.querySelectorAll('.agh button'), function (b) {
+        b.onclick = function () { inp.value = b.getAttribute('data-n'); [].forEach.call(el.querySelectorAll('.agh button'), function (x) { x.className = x === b ? 'on' : ''; }); };
+      });
+      async function enviar(body, txt) {
+        if (ok.disabled) return;
+        err.textContent = ''; ok.disabled = true; ok.textContent = txt;
+        var d = await pedir(Object.assign({ prof: c.prof, eventId: c.eventId }, body));
+        if (d.ok || d.motivo === 'ya_no') {
+          citas = citas.filter(function (x) { return x !== c; }); barra(); el.remove();
+          if (!citas.length) lista(); else [].forEach.call(box.querySelectorAll('.avc'), function (x, k) { x.setAttribute('data-i', k); });
+          return;
+        }
+        ok.disabled = false; ok.textContent = 'Guardar'; err.textContent = 'No se pudo guardar. Intenta de nuevo.';
+      }
+      ok.onclick = function () {
+        var tel = contacto(inp.value);
+        if (!tel) { err.textContent = 'Revisa el celular: 10 dígitos, o con el código del país si es del exterior.'; return; }
+        enviar({ accion: 'completar', telefono: tel }, 'Guardando…');
+      };
+      no.onclick = function (e) { e.preventDefault(); enviar({ accion: 'descartar' }, 'Quitando…'); };
+    });
+  }
+  var iv = setInterval(function () {
+    var app = document.getElementById('app');
+    if (!app || app.classList.contains('hidden')) return;
+    clearInterval(iv); cargar(); setInterval(cargar, 600000);
+  }, 1000);
+})();
+</script>
+
 </body>
 </html>
