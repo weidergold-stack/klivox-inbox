@@ -3,6 +3,8 @@
 //
 // POST { accion:'libres', fecha, durMin }
 // POST { accion:'crear', prof, fecha, hora, durMin, paciente, motivo, telefono, notas, forzar }
+// POST { accion:'incompletas' }  citas hechas a mano en el calendario sin celular o sin AUREUM
+// POST { accion:'completar', prof, eventId, telefono } | { accion:'descartar', prof, eventId }
 // Env (ya existentes): INBOX_PASSWORD, LIA_URL, PUENTE_SECRET, KV_REST_API_URL, KV_REST_API_TOKEN
 const BS = require('../lib/botstate');
 
@@ -42,7 +44,7 @@ module.exports = async (req, res) => {
   } catch (_) {
     return res.status(200).json({ ok: false, motivo: 'sin_respuesta' });
   }
-  if (b.accion === 'crear' && d.ok) {
+  if ((b.accion === 'crear' || b.accion === 'completar') && d.ok) {
     try { d.etapa = await marcarAgendada(b.telefono); } catch (_) {}
   }
   return res.status(200).json(d);
