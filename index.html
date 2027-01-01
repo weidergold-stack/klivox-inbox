@@ -1220,6 +1220,13 @@ setTimeout(function(){bcButton();bcLoad();},900);
     unauthorized: 'La sesión se cerró. Vuelve a entrar a la bandeja.',
     sin_respuesta: 'No hubo respuesta. Mira el calendario antes de intentarlo otra vez: la cita pudo quedar creada.'
   };
+  var AVISO = {
+    enviada: '📲 Ya está en el calendario y se le envió la confirmación por WhatsApp.',
+    fuera_de_hora: '⚠️ Ya está en el calendario, pero no se le envió la confirmación: solo sale de 8 am a 7 pm. Confírmale por el chat en ese horario.',
+    falta_plantilla: '⚠️ Ya está en el calendario, pero no se le envió la confirmación: lleva más de 24 horas sin escribir y Meta todavía no aprueba la plantilla.',
+    error: '⚠️ Ya está en el calendario, pero WhatsApp no aceptó la confirmación. Revisa el número y confírmale tú.',
+    no: 'Ya está en el calendario. No se le envió confirmación.'
+  };
   var st = null, vuelta = 0;
   function $(id) { return document.getElementById(id); }
   function at(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
@@ -1254,6 +1261,7 @@ setTimeout(function(){bcButton();bcLoad();},900);
       '<div class="agp"><a href="#" id="agMan" style="color:var(--greenD);font-weight:500">Poner otra hora</a></div>' +
       '<div class="ag2" id="agManBox" style="display:none"><div><label>Profesional</label><select id="agProf">' + PROFS.map(function (p) { return '<option value="' + p[0] + '">' + p[1] + '</option>'; }).join('') + '</select></div><div><label>Hora</label><input id="agHora" type="time" step="300"/></div></div>' +
       '<label>Nota (opcional)</label><input id="agNota" maxlength="300" placeholder="Ej: trae radiografía"/>' +
+      '<label style="display:flex;align-items:center;gap:8px;color:var(--txt);font-size:13.5px"><input type="checkbox" id="agConf" checked style="width:auto;padding:0"/>Enviarle la confirmación por WhatsApp</label>' +
       '<div id="agErr" class="send-err" style="margin-top:10px"></div>' +
       '<div class="actions"><button class="btn ghost" id="agNo">Cancelar</button><button class="btn" id="agSi">Agendar</button></div></div></div>';
     $('agNo').onclick = closeModal;
@@ -1303,7 +1311,7 @@ setTimeout(function(){bcButton();bcLoad();},900);
     if (!s.prof || !s.hora) { err.textContent = 'Elige la hora de la cita.'; return; }
     var dia = $('agDia').value, hora = s.hora;
     si.disabled = true; si.textContent = 'Agendando…';
-    var d = await pedir({ accion: 'crear', prof: s.prof, fecha: dia, hora: hora, durMin: Number($('agDur').value), paciente: nom, motivo: mot, telefono: tel, notas: $('agNota').value.trim(), forzar: forzar });
+    var d = await pedir({ accion: 'crear', prof: s.prof, fecha: dia, hora: hora, durMin: Number($('agDur').value), paciente: nom, motivo: mot, telefono: tel, notas: $('agNota').value.trim(), forzar: forzar, confirmar: $('agConf').checked });
     if (d.ok && !names[tel]) { try { names[tel] = nom; var c = {}; c[tel] = nom; saveNames(c); renderConvs(); } catch (_) {} }
     if (s !== st || !$('agBox')) return;
     si.disabled = false; limpiar();
@@ -1316,7 +1324,7 @@ setTimeout(function(){bcButton();bcLoad();},900);
     }
     var f = new Date(dia + 'T12:00:00Z').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     $('agBox').innerHTML = '<h2>✅ Cita creada</h2><p style="line-height:1.5"><b>' + at(nom) + '</b><br>' + at(mot) + ' con ' + at(d.profesional) + '<br>' + f + ', ' + h12(hora) + '</p>' +
-      '<div class="muted-note">Ya está en el calendario. Al paciente todavía no se le ha escrito nada: confírmale por el chat.</div>' +
+      '<div class="muted-note">' + at(AVISO[d.confirmacion] || AVISO.no) + '</div>' +
       '<div class="actions"><button class="btn" onclick="closeModal()">Listo</button></div>';
   }
 })();
